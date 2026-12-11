@@ -135,7 +135,7 @@ ${parts.join('')}
 <button class="fab" id="fab">${IC.ear}듣기 모드</button>
 <div class="drive" id="drive" hidden role="dialog" aria-label="듣기 모드">
   <div class="dv-top"><span>듣기 모드</span><button class="dv-x" id="dvClose" aria-label="닫기">${IC.x}</button></div>
-  <div class="seg" id="dvList"><button data-l="talk" class="on">표현·회화</button><button data-l="words">단어</button><button data-l="all">전체</button></div>
+  <div class="seg" id="dvList"><button data-l="talk" class="on">표현·회화</button><button data-l="words">단어</button><button data-l="all">전체</button><button data-l="rev">복습(최근 3일)</button></div>
   <div class="dv-main"><p class="dv-tag" id="dvTag"></p><p class="dv-jp jp" id="dvJp"></p><p class="dv-pron" id="dvPron"></p><p class="dv-mean" id="dvMean"></p><p class="dv-phase" id="dvPhase">재생을 누르면 시작해</p></div>
   <div class="dv-prog"><i id="dvBar"></i></div>
   <div class="dv-ctl"><button id="dvPrev" aria-label="이전">${IC.prev}</button><button id="dvPlay" class="big" aria-label="재생">${IC.play}</button><button id="dvNext" aria-label="다음">${IC.next}</button></div>
@@ -170,6 +170,24 @@ const P = {
 };
 P.all = [...P.words, ...X.map((x, i) => ({tag: `표현 ${i + 1}`, jp: x.jp, ko: x.ko, mean: x.mean})),
   ...G.flatMap((g, i) => g.ex.map(e => ({tag: `문법 ${i + 1} 예문`, jp: e[0], ko: e[1], mean: e[2]}))), ...P.talk.slice(X.length)];
+async function loadRev() {
+  if (P.rev) return;
+  const days = LIST.filter(x => x.day <= L.day).slice(-3);
+  const ls = await Promise.all(days.map(x => x.day === L.day ? L : getJSON(`lessons/${String(x.day).padStart(3, '0')}.json`).catch(() => null)));
+  const items = [];
+  ls.filter(Boolean).forEach(l => {
+    (l.words || []).forEach(w => items.push({tag: `${l.day}일차 단어`, jp: w.jp, ko: w.ko, mean: w.mean}));
+    (l.expressions || []).forEach(x => items.push({tag: `${l.day}일차 표현`, jp: x.jp, ko: x.ko, mean: x.mean}));
+  });
+  for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
+  P.rev = items;
+}
+async function pickList(key) {
+  stopAll();
+  document.querySelectorAll('#dvList button').forEach(b => b.classList.toggle('on', b.dataset.l === key));
+  if (key === 'rev' && !P.rev) { phase('복습 목록 불러오는 중…'); await loadRev(); phase('재생을 누르면 시작해'); }
+  D.key = key; D.i = 0; dShow();
+}
 const D = {key: 'talk', i: 0, playing: false, tok: 0, gap: store.get('jp-gap', 3)};
 let wl = null;
 async function lock() { try { wl = await navigator.wakeLock?.request('screen'); } catch (e) {} }
@@ -262,12 +280,13 @@ document.addEventListener('click', e => {
   if (t.closest('#dvPrev')) { dMove(-1); return; }
   if (t.closest('#dvNext')) { dMove(1); return; }
   const lb = t.closest('#dvList button');
-  if (lb) { D.key = lb.dataset.l; D.i = 0; document.querySelectorAll('#dvList button').forEach(b => b.classList.toggle('on', b === lb)); stopAll(); dShow(); if (D.playing) dRun(); return; }
+  if (lb) { const was = D.playing; D.playing = false; playIcon(); pickList(lb.dataset.l).then(() => { if (was) { D.playing = true; playIcon(); dRun(); } }); return; }
   const rb = t.closest('#dvRate button'); if (rb) { setRate(+rb.dataset.r); return; }
   const gb = t.closest('#dvGap button'); if (gb) { setGap(+gb.dataset.g); return; }
 });
 
 $('#daySel').addEventListener('change', e => { location.hash = 'd' + e.target.value; });
+if (location.hash === '#review') { $('#drive').hidden = false; document.body.style.overflow = 'hidden'; pickList('rev'); }
 
 /* ---------- 저장(내 기기에만) ---------- */
 document.querySelectorAll('textarea[id], .hw input[id]').forEach(el => {
@@ -291,6 +310,6 @@ async function boot() {
     document.getElementById('app').innerHTML = `<div style="padding:40px 20px;font-size:17px">수업을 못 불러왔어. 인터넷 연결을 확인하고 다시 열어줘.<br><small style="color:#888">${esc0(e.message)}</small></div>`;
   }
 }
-window.addEventListener('hashchange', () => location.reload());
+window.addEventListener('hashchange', () => { if (/^#(d\d+|review)$/.test(location.hash)) location.reload(); });
 boot();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
